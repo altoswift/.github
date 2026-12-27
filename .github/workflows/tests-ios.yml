@@ -33,14 +33,15 @@ jobs:
         run: |
           : "${SCHEME:?A Swift package scheme is required}"
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          # Use an installed iPhone runtime supported by the selected Xcode.
+          # Runtime identifiers can include a hardware suffix after the OS version.
           device=$(xcrun simctl list devices available --json | jq -er --arg sdk "$sdk" '
-            [.devices | to_entries[]
-             | select(.key | contains(".SimRuntime.iOS-"))
-             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $os
-             | select($os[0] == 27 and $os[:2] <= ($sdk | split(".") | map(tonumber) | .[:2]))
-             | .value[] | select(.deviceTypeIdentifier | contains(".iPhone-"))
-             | {os: $os, id: .udid}]
+            ($sdk | split(".")[:2] | map(tonumber)) as $sdkVersion
+            | [.devices | to_entries[]
+               | (.key | capture("[.]SimRuntime[.]iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)(-|$)")
+                  | [.major, .minor] | map(tonumber)) as $os
+               | select($os[0] == 27 and $os <= $sdkVersion)
+               | .value[] | select(.deviceTypeIdentifier | contains(".iPhone-"))
+               | {os: $os, id: .udid}]
             | max_by(.os).id // error("No compatible iPhone simulator found")')
           echo "Testing $SCHEME on $device with iOS SDK $sdk"
           work=$(mktemp -d "$RUNNER_TEMP/ios-tests.XXXXXX")
