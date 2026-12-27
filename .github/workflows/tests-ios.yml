@@ -17,37 +17,57 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
+      - name: Start iPhone simulator
+        id: simulator
+        shell: bash
+        run: |
+          echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          # Prefer a standard runtime over a hardware-specific one (e.g. iPhone Duo).
+          device=$(xcrun simctl list devices available --json | jq -er --arg sdk "$sdk" '
+            ($sdk | split(".")[:2] | map(tonumber)) as $sdkVersion
+            | [.devices | to_entries[]
+               | (.key | capture("[.]SimRuntime[.]iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)(?<suffix>-.*)?$")) as $runtime
+               | ($runtime | [.major, .minor] | map(tonumber)) as $os
+               | select($os[0] == 27 and $os <= $sdkVersion)
+               | .value[] | select(.deviceTypeIdentifier | contains(".iPhone-"))
+               | {os: $os, standard: ($runtime.suffix == null), name, udid, state}]
+            | max_by([.standard, .os, .name == "iPhone 17"])
+            | if . then [.udid, .state, .name, (.os | join("."))] | @tsv
+              else error("No compatible iPhone simulator found") end')
+          IFS=$'\t' read -r id state name os <<< "$device"
+          echo "$name on iOS $os (SDK $sdk)"
+          # Let the simulator finish booting during checkout and compilation.
+          if [[ "$state" == Shutdown ]]; then
+            xcrun simctl boot "$id"
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Show toolchain
-        shell: bash
-        run: |
-          sw_vers
-          xcodebuild -version
-          swift --version
+
       - name: Run iOS tests
         shell: bash
         env:
           SCHEME: ${{ inputs.scheme }}
+          DEVICE: ${{ steps.simulator.outputs.id }}
+          START: ${{ steps.simulator.outputs.start }}
         run: |
           : "${SCHEME:?A Swift package scheme is required}"
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          # Runtime identifiers can include a hardware suffix after the OS version.
-          device=$(xcrun simctl list devices available --json | jq -er --arg sdk "$sdk" '
-            ($sdk | split(".")[:2] | map(tonumber)) as $sdkVersion
-            | [.devices | to_entries[]
-               | (.key | capture("[.]SimRuntime[.]iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)(-|$)")
-                  | [.major, .minor] | map(tonumber)) as $os
-               | select($os[0] == 27 and $os <= $sdkVersion)
-               | .value[] | select(.deviceTypeIdentifier | contains(".iPhone-"))
-               | {os: $os, id: .udid}]
-            | max_by(.os).id // error("No compatible iPhone simulator found")')
-          echo "Testing $SCHEME on $device with iOS SDK $sdk"
+          xcodebuild -version
           work=$(mktemp -d "$RUNNER_TEMP/ios-tests.XXXXXX")
           result="$work/ios.xcresult"
-          xcodebuild test -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$device" \
+          xcodebuild test -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$DEVICE" \
+            -parallel-testing-enabled NO -enableCodeCoverage NO \
+            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
             -derivedDataPath "$work/DerivedData" -resultBundlePath "$result" -quiet
+          echo "Build and test took ${SECONDS}s"
           xcrun xcresulttool get test-results summary --path "$result" |
             jq -e 'if .passedTests > 0 and .failedTests == 0 then {passedTests, skippedTests}
                    else error("Expected a passing iOS test suite") end'
+          elapsed=$(( $(date +%s) - START ))
+          echo "Simulator setup, checkout, build and tests took ${elapsed}s." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed >= 120 )); then
+            echo "::warning::iOS checks took ${elapsed}s (target: under 120s)."
+          fi
