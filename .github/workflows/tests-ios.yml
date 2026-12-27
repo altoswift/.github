@@ -1,0 +1,52 @@
+name: iOS Simulator tests
+
+on:
+  workflow_call:
+    inputs:
+      scheme:
+        description: Xcode scheme to test.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS Simulator tests
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show toolchain
+        shell: bash
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Run iOS tests
+        shell: bash
+        env:
+          SCHEME: ${{ inputs.scheme }}
+        run: |
+          : "${SCHEME:?A Swift package scheme is required}"
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          # Use an installed iPhone runtime supported by the selected Xcode.
+          device=$(xcrun simctl list devices available --json | jq -er --arg sdk "$sdk" '
+            [.devices | to_entries[]
+             | select(.key | contains(".SimRuntime.iOS-"))
+             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $os
+             | select($os[0] == 27 and $os[:2] <= ($sdk | split(".") | map(tonumber) | .[:2]))
+             | .value[] | select(.deviceTypeIdentifier | contains(".iPhone-"))
+             | {os: $os, id: .udid}]
+            | max_by(.os).id // error("No compatible iPhone simulator found")')
+          echo "Testing $SCHEME on $device with iOS SDK $sdk"
+          work=$(mktemp -d "$RUNNER_TEMP/ios-tests.XXXXXX")
+          result="$work/ios.xcresult"
+          xcodebuild test -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath "$work/DerivedData" -resultBundlePath "$result" -quiet
+          xcrun xcresulttool get test-results summary --path "$result" |
+            jq -e 'if .passedTests > 0 and .failedTests == 0 then {passedTests, skippedTests}
+                   else error("Expected a passing iOS test suite") end'
