@@ -1,45 +1,41 @@
-name: Tests (Swift)
+name: macOS tests
 
 on:
   workflow_call:
-    inputs:
-      swift-versions:
-        description: JSON array of Swift versions to test against, as a string (e.g. '["6.2", "6.3"]').
-        type: string
-        required: false
-        default: '["6.3"]'
-      os:
-        description: Runner to test on.
-        type: string
-        required: false
-        default: 'macos-latest'
-      test-args:
-        type: string
-        required: false
-        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   tests:
-    name: "Tests (Swift ${{ matrix.swift-version }})"
-    runs-on: ${{ inputs.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        swift-version: ${{ fromJSON(inputs.swift-versions) }}
-
+    name: macOS tests
+    runs-on: xcode-27
+    timeout-minutes: 15
     steps:
-      - name: "Checkout repository"
-        uses: actions/checkout@v4
-
-      - name: "Setup Swift ${{ matrix.swift-version }}"
-        uses: swift-actions/setup-swift@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          swift-version: ${{ matrix.swift-version }}
+          persist-credentials: false
+      - name: Show toolchain
+        shell: bash
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Test the Swift package
+        shell: bash
+        run: |
+          reports=$(mktemp -d "$RUNNER_TEMP/swift-tests.XXXXXX")
+          swift test --xunit-output "$reports/tests.xml"
+          # Swift Testing and XCTest can produce separate reports.
+          python3 - "$reports" <<'PY'
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree
 
-      - name: "Swift version"
-        run: swift --version
-
-      - name: "Run tests"
-        env:
-          TEST_ARGS: ${{ inputs.test-args }}
-        run: swift test $TEST_ARGS
+          reports = Path(sys.argv[1]).glob("tests*.xml")
+          count = sum(1 for path in reports for case in ElementTree.parse(path).iter("testcase")
+                      if case.find("skipped") is None)
+          if not count:
+              raise SystemExit("No macOS tests ran")
+          print(f"{count} macOS tests ran")
+          PY
