@@ -5,7 +5,21 @@ runs:
   steps:
     - name: Run tests with coverage
       shell: bash
-      run: swift test --enable-code-coverage --no-parallel
+      run: |
+        reports=$(mktemp -d "$RUNNER_TEMP/coverage.XXXXXX")
+        swift test --enable-code-coverage --no-parallel --xunit-output "$reports/tests.xml"
+        python3 - "$reports" <<'PYTHON'
+        import sys
+        from pathlib import Path
+        from xml.etree import ElementTree
+
+        reports = Path(sys.argv[1]).glob("tests*.xml")
+        count = sum(1 for path in reports for case in ElementTree.parse(path).iter("testcase")
+                    if case.find("skipped") is None)
+        if not count:
+            raise SystemExit("No tests ran")
+        print(f"{count} tests ran")
+        PYTHON
     - name: Report source coverage
       shell: bash
       run: python3 "$GITHUB_ACTION_PATH/report.py" "$(swift test --show-codecov-path)"

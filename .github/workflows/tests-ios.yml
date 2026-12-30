@@ -17,68 +17,10 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
-      - name: Start timer
-        shell: bash
-        run: echo "IOS_START=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Select iPhone simulator
-        id: simulator
-        shell: bash
-        run: |
-          xcodebuild -version
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          # iPhone Duo can also have a plain runtime identifier (iOS-27-1).
-          # Rank device types before OS versions, regardless of runtime suffixes.
-          device=$(xcrun simctl list devices available --json | jq -er --arg sdk "$sdk" '
-            ($sdk | split(".")[:2] | map(tonumber)) as $sdkVersion
-            | [.devices | to_entries[]
-               | (.key | capture("[.]SimRuntime[.]iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)(-|$)")
-                  | [.major, .minor] | map(tonumber)) as $os
-               | select($os[0] == 27 and $os <= $sdkVersion)
-               | .value[] | select(.udid and .deviceTypeIdentifier)
-               | {os: $os, model: (.deviceTypeIdentifier | split(".") | last), udid}
-               | select(.model | startswith("iPhone-"))]
-            | max_by([.model == "iPhone-17", .model != "iPhone-Duo", .os, .model])
-            | if . then [.udid, .model, (.os | join("."))] | @tsv
-              else error("No compatible iPhone simulator found") end')
-          IFS=$'\t' read -r id model os <<< "$device"
-          echo "$model on iOS $os (SDK $sdk)"
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-
-      - name: Build iOS tests
-        id: build
-        shell: bash
-        env:
-          SCHEME: ${{ inputs.scheme }}
-          DEVICE: ${{ steps.simulator.outputs.id }}
-        run: |
-          : "${SCHEME:?A Swift package scheme is required}"
-          work=$(mktemp -d "$RUNNER_TEMP/ios-tests.XXXXXX")
-          echo "work=$work" >> "$GITHUB_OUTPUT"
-          xcodebuild build-for-testing -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$DEVICE" \
-            -parallel-testing-enabled NO -enableCodeCoverage NO \
-            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
-            -derivedDataPath "$work/DerivedData" -testProductsPath "$work/ios.xctestproducts" -quiet
-
       - name: Run iOS tests
-        shell: bash
-        env:
-          DEVICE: ${{ steps.simulator.outputs.id }}
-          WORK: ${{ steps.build.outputs.work }}
-        run: |
-          # Let Xcode start one simulator once compilation is complete.
-          xcodebuild test-without-building -testProductsPath "$WORK/ios.xctestproducts" \
-            -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO \
-            -resultBundlePath "$WORK/ios.xcresult" -quiet
-          xcrun xcresulttool get test-results summary --path "$WORK/ios.xcresult" |
-            jq -e 'if .passedTests > 0 and .failedTests == 0 then {passedTests, skippedTests}
-                   else error("Expected a passing iOS test suite") end'
-          elapsed=$(( $(date +%s) - IOS_START ))
-          echo "Checkout, simulator selection, build and tests took ${elapsed}s." >> "$GITHUB_STEP_SUMMARY"
-          if (( elapsed >= 120 )); then
-            echo "::warning::iOS checks took ${elapsed}s (target: under 120s)."
-          fi
+        uses: altoswift/.github/actions/tests-ios@main
+        with:
+          scheme: ${{ inputs.scheme }}
