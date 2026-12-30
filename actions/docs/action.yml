@@ -8,4 +8,6 @@ runs:
       run: python3 "$GITHUB_ACTION_PATH/docs.py" docs
     - name: Verify the generated reference
       shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/docs.py" check-docs
+      run: |
+        git ls-files --error-unmatch docs/llms.txt docs/llms-full.txt
+        python3 "$GITHUB_ACTION_PATH/docs.py" check-docs

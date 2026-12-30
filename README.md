@@ -4,30 +4,19 @@ Shared GitHub Actions workflows and community files for AltoSwift packages.
 
 ## Swift package CI
 
-Each package selects its checks in `.github/workflows/CI.yml`. Each check
-runs independently on `xcode-27` with read-only access to the repository.
-No secrets are required.
-
-| Workflow | Check |
-| --- | --- |
-| [CS.yml](.github/workflows/CS.yml) | Run strict Swift formatting checks on `Sources/` and `Tests/`. |
-| [SA.yml](.github/workflows/SA.yml) | Build in release mode with Swift compiler warnings treated as errors. |
-| [tests.yml](.github/workflows/tests.yml) | Run Swift tests on macOS and require at least one non-skipped test. |
-| [tests-ios.yml](.github/workflows/tests-ios.yml) | Test the specified `scheme` on an iOS 27 iPhone simulator. Require at least one passing test and no failures. |
-| [docs.yml](.github/workflows/docs.yml) | Build DocC with the [documentation action](actions/docs). Verify the Markdown reference and its index. |
-| [coverage.yml](.github/workflows/coverage.yml) | Run Swift tests with coverage and report executable lines under `Sources/` in the job summary. |
-
-For example, AltoFile runs all six checks. Set `scheme` to your package's
-Xcode scheme and omit any jobs your package does not need.
+For packages targeting macOS and iOS, call [apple.yml](.github/workflows/apple.yml)
+once. It runs all six checks on one Xcode 27 runner with one checkout.
+The macOS test run also collects coverage. The simulator starts after the
+other checks pass. Set `scheme` to your package’s Xcode scheme.
 
 ```yaml
 name: CI
 
 on:
   push:
-    branches: [ "*" ]
+    branches: [main]
   pull_request:
-    branches: [ "*" ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -38,27 +27,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-
-  cs:
-    uses: altoswift/.github/.github/workflows/CS.yml@main
-
-  sa:
-    uses: altoswift/.github/.github/workflows/SA.yml@main
-
-  tests:
-    uses: altoswift/.github/.github/workflows/tests.yml@main
-
-  ios:
-    uses: altoswift/.github/.github/workflows/tests-ios.yml@main
+  apple:
+    uses: altoswift/.github/.github/workflows/apple.yml@main
     with:
       scheme: AltoFile
-
-  docs:
-    uses: altoswift/.github/.github/workflows/docs.yml@main
-
-  coverage:
-    uses: altoswift/.github/.github/workflows/coverage.yml@main
 ```
+
+## Individual workflows
+
+Packages that need a subset of checks can call the workflows below.
+Each call requests a separate runner. All workflows require only read
+access to the repository.
+
+| Workflow | Check |
+| --- | --- |
+| [CS.yml](.github/workflows/CS.yml) | Run strict Swift formatting checks on `Sources/` and `Tests/`. |
+| [SA.yml](.github/workflows/SA.yml) | Build in release mode with Swift compiler warnings treated as errors. |
+| [tests.yml](.github/workflows/tests.yml) | Run Swift tests on macOS and require at least one non-skipped test. |
+| [tests-ios.yml](.github/workflows/tests-ios.yml) | Test the specified `scheme` on an iOS 27 iPhone simulator. Require at least one passing test and no failures. |
+| [docs.yml](.github/workflows/docs.yml) | Build DocC with the [documentation action](actions/docs). Verify the Markdown reference and its index. |
+| [coverage.yml](.github/workflows/coverage.yml) | Run Swift tests with coverage and report executable lines under `Sources/` in the job summary. |
 
 ## Documentation
 

@@ -1,0 +1,38 @@
+name: Apple platform checks
+
+on:
+  workflow_call:
+    inputs:
+      scheme:
+        description: Swift package scheme for iOS tests
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: macOS and iOS
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Check Swift formatting
+        run: swift format lint --strict --recursive Sources Tests
+      - name: Build release
+        run: swift build -c release -Xswiftc -warnings-as-errors
+      - name: Run macOS tests and report source coverage
+        uses: altoswift/.github/actions/coverage@main
+      - name: Build DocC and check the Markdown reference
+        uses: altoswift/.github/actions/docs@main
+      - name: Run iOS tests
+        uses: altoswift/.github/actions/tests-ios@main
+        with:
+          scheme: ${{ inputs.scheme }}
