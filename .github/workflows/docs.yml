@@ -21,12 +21,17 @@ jobs:
           sw_vers
           xcodebuild -version
           swift --version
-      - name: Build documentation
-        shell: bash
-        run: script/docs.sh
-      - name: Verify the generated reference
+      - name: Build and verify documentation
+        if: hashFiles('script/docs.sh') == ''
+        uses: altoswift/.github/actions/docs@main
+      - name: Build documentation for packages with legacy scripts
+        if: hashFiles('script/docs.sh') != ''
         shell: bash
         run: |
+          script/docs.sh
           script/llms.sh
+      - name: Check committed documentation
+        shell: bash
+        run: |
           git ls-files --error-unmatch docs/llms.txt docs/llms-full.txt
           git diff --exit-code HEAD -- docs/llms.txt docs/llms-full.txt

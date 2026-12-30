@@ -1,0 +1,34 @@
+name: AltoScale PHP compatibility
+description: Compare AltoScale directly with results from a specified AltoPHP revision.
+inputs:
+  revision:
+    description: Commit or branch of altophp/scale
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: altophp/scale
+        ref: ${{ inputs.revision }}
+        path: .build/altophp-scale
+        persist-credentials: false
+    - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+      with:
+        php-version: '8.4'
+        coverage: none
+        tools: none
+    - name: Generate the PHP reference and test Swift
+      shell: bash
+      run: |
+        swift --version
+        php --version
+        revision=$(git -C .build/altophp-scale rev-parse HEAD)
+        echo "AltoPHP revision $revision" | tee -a "$GITHUB_STEP_SUMMARY"
+        export ALTO_SCALE_PHP_REFERENCE="$RUNNER_TEMP/alto-scale-php.json"
+        php -n "$GITHUB_ACTION_PATH/reference.php" .build/altophp-scale > "$ALTO_SCALE_PHP_REFERENCE"
+        swift test --filter PHPReferenceTests --xunit-output "$RUNNER_TEMP/compatibility.xml"
+        grep -q '<testcase ' "$RUNNER_TEMP"/compatibility*.xml

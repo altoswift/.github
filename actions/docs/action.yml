@@ -1,0 +1,11 @@
+name: AltoSwift documentation
+description: Build the DocC site and check the package's Markdown reference.
+runs:
+  using: composite
+  steps:
+    - name: Build DocC
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/docs.py" docs
+    - name: Verify the generated reference
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/docs.py" check-docs
