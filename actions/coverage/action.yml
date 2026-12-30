@@ -1,0 +1,11 @@
+name: Swift package coverage
+description: Test the package and report line coverage under Sources.
+runs:
+  using: composite
+  steps:
+    - name: Run tests with coverage
+      shell: bash
+      run: swift test --enable-code-coverage --no-parallel
+    - name: Report source coverage
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/report.py" "$(swift test --show-codecov-path)"
